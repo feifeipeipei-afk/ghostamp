@@ -1,0 +1,23 @@
+{
+  "hooks": [
+    {
+      "action": {
+        "command": "node --check {{filePath}}",
+        "type": "command"
+      },
+      "matcher": "js/.*\\.js$",
+      "name": "js-syntax-check-on-save",
+      "trigger": "PostFileSave"
+    },
+    {
+      "action": {
+        "command": "grep -rInE \"sk-or-v1[-]|api[_-]?key\\s*=\\s*['\\\"][^'\\\"]+['\\\"]|AKIA[0-9A-Z]{16}\" --include='*.js' --include='*.html' --include='*.md' --exclude-dir=demo --exclude=hooks.json --exclude-dir=.git . || true",
+        "type": "command"
+      },
+      "matcher": "fs_write",
+      "name": "no-secrets-in-repo",
+      "trigger": "PreToolUse"
+    }
+  ],
+  "version": "v1"
+}

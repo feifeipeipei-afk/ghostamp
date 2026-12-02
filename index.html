@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GhostAmp — Haunted AI Jukebox</title>
+<meta name="description" content="GhostAmp is a retro Winamp-style music player resurrected with a spooky twist: a Ghost DJ conjures playlists and visualizers from your mood. Built with Kiro, WebAudio and Vue.js for Kiroween 2026.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23100d1e'/%3E%3Cpath d='M32 10c-10 0-16 8-16 18v22l5-4 5 4 6-4 6 4 5-4 5 4V28C48 18 42 10 32 10z' fill='%2339ff14'/%3E%3Ccircle cx='26' cy='28' r='3' fill='%23100d1e'/%3E%3Ccircle cx='38' cy='28' r='3' fill='%23100d1e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+<script src="vendor/vue.global.prod.js"></script>
+</head>
+<body>
+<div class="fog fog-a"></div>
+<div class="fog fog-b"></div>
+<div class="scanlines" aria-hidden="true"></div>
+
+<div id="app" v-cloak>
+  <div class="winamp" :class="'theme-' + mood">
+
+    <!-- Title bar -->
+    <header class="titlebar">
+      <span class="titlebar-dot"></span>
+      <span class="titlebar-text">GHOSTAMP <span class="titlebar-sub">— Haunted AI Jukebox</span></span>
+      <span class="titlebar-version">v1.0 · Kiroween 2026</span>
+      <span class="titlebar-btns"><i></i><i></i><i></i></span>
+    </header>
+
+    <!-- Display + visualizer -->
+    <section class="panel display-panel">
+      <div class="lcd">
+        <div class="lcd-marquee"><span>{{ marqueeText }}</span></div>
+        <div class="lcd-row">
+          <span class="lcd-time">{{ elapsedLabel }}</span>
+          <span class="lcd-track">{{ currentTrack.title }} · {{ currentTrack.artist }}</span>
+          <span class="lcd-state">{{ isPlaying ? '▶ PLAYING' : '❚❚ PAUSED' }}</span>
+        </div>
+      </div>
+      <canvas id="viz" width="640" height="140" ref="vizCanvas"></canvas>
+      <div class="viz-label">ECTOPLASM VISUALIZER · WEBAUDIO API · {{ vizMode }}</div>
+    </section>
+
+    <!-- Transport -->
+    <section class="panel transport">
+      <button class="tbtn" @click="prevTrack" title="Previous track">⏮</button>
+      <button class="tbtn big" @click="togglePlay" :title="isPlaying ? 'Pause' : 'Play'">{{ isPlaying ? '⏸' : '▶' }}</button>
+      <button class="tbtn" @click="nextTrack" title="Next track">⏭</button>
+      <button class="tbtn" @click="stopAll" title="Stop">⏹</button>
+      <div class="vol">
+        <label for="vol">VOL</label>
+        <input id="vol" type="range" min="0" max="100" v-model.number="volume" @input="onVolume">
+        <span>{{ volume }}%</span>
+      </div>
+      <div class="eq">
+        <div class="eq-band" v-for="band in eqBands" :key="band.key">
+          <input type="range" min="-12" max="12" step="1" v-model.number="eq[band.key]" @input="onEq" :aria-label="band.label">
+          <label>{{ band.label }}</label>
+          <span>{{ eq[band.key] > 0 ? '+' : '' }}{{ eq[band.key] }}dB</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Ghost DJ -->
+    <section class="panel dj-panel">
+      <h2>👻 GHOST DJ <span class="dj-sub">— pick a mood, the spirits conjure a playlist</span></h2>
+      <div class="moods">
+        <button v-for="m in moods" :key="m.key" class="mood-btn" :class="{ active: mood === m.key }" @click="setMood(m.key)">
+          <span class="mood-ico">{{ m.ico }}</span> {{ m.label }}
+        </button>
+      </div>
+      <div class="dj-line">“{{ djLine }}”</div>
+      <button class="conjure-btn" @click="conjurePlaylist">✦ CONJURE PLAYLIST ✦</button>
+      <div class="llm-row">
+        <label for="apikey">OpenRouter API key <span class="opt">(optional — Ghost DJ asks a free LLM for ideas)</span></label>
+        <input id="apikey" type="password" v-model="apiKey" placeholder="sk-or-v1-… (kept in memory only, never stored)" autocomplete="off">
+        <button class="llm-btn" @click="askLLM" :disabled="!apiKey || llmBusy">{{ llmBusy ? 'SUMMONING…' : 'ASK THE SPIRITS (LLM)' }}</button>
+        <span class="llm-status">{{ llmStatus }}</span>
+      </div>
+    </section>
+
+    <!-- Playlist -->
+    <section class="panel playlist-panel">
+      <h2>PLAYLIST <span class="pl-count">{{ playlist.length }} conjured tracks</span></h2>
+      <ol class="playlist">
+        <li v-for="(t, i) in playlist" :key="t.id" :class="{ current: t.id === currentTrack.id }" @click="playTrack(i)">
+          <span class="pl-num">{{ String(i + 1).padStart(2, '0') }}</span>
+          <span class="pl-title">{{ t.title }}</span>
+          <span class="pl-artist">{{ t.artist }}</span>
+          <span class="pl-mood">{{ t.moodLabel }}</span>
+          <span class="pl-loop">{{ t.loopSecs }}s loop</span>
+          <span class="pl-play">{{ t.id === currentTrack.id ? (isPlaying ? '♪ playing' : '❚❚ paused') : '▶' }}</span>
+        </li>
+      </ol>
+      <p class="pl-note">All audio is synthesized live with the WebAudio API — no audio files, no copyrighted music. Every track loops forever until the ghosts get bored.</p>
+    </section>
+
+    <!-- Floating ghosts -->
+    <div class="ghosts" aria-hidden="true">
+      <div class="ghost g1"><span class="eye"></span><span class="eye"></span></div>
+      <div class="ghost g2"><span class="eye"></span><span class="eye"></span></div>
+      <div class="ghost g3"><span class="eye"></span><span class="eye"></span></div>
+    </div>
+
+    <footer class="foot">
+      GhostAmp · Kiroween 2026 · Costume Contest · Built with Kiro, Vue.js, JavaScript &amp; the WebAudio API ·
+      <a href="https://github.com/feifeipeipei-afk/ghostamp" target="_blank" rel="noopener">github.com/feifeipeipei-afk/ghostamp</a>
+    </footer>
+  </div>
+</div>
+
+<script src="js/audio.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
